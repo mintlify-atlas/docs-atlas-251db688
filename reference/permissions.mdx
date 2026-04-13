@@ -1,0 +1,42 @@
+---
+title: "Chrome permissions used by SimpleAuthFlow"
+description: "SimpleAuthFlow requests 7 Chrome permissions plus broad host access. This page explains what each permission does and where it is used in the flow."
+---
+
+When you install SimpleAuthFlow, Chrome requests several permissions before the extension can run. This page explains why each permission is needed and where it is used in the extension.
+
+## Permission list
+
+| Permission | Why it's needed |
+|------------|-----------------|
+| `sidePanel` | Renders the control UI as a Chrome side panel attached to the browser window |
+| `tabs` | Creates, navigates, and tracks tabs for the auth page, Burner Mailbox, and VPS panel |
+| `webNavigation` | Listens for tab navigation events to detect when a page has finished loading |
+| `debugger` | Used in step 8 to simulate mouse clicks when a normal DOM click is blocked by the page |
+| `storage` | Stores session state — email, step statuses, accounts, settings — in `chrome.storage.session` |
+| `scripting` | Dynamically injects `vps-panel.js` into the CPA tab at runtime |
+| `activeTab` | Brings managed tabs to the foreground when the flow needs to interact with them |
+| `<all_urls>` (host\_permissions) | Required to inject content scripts and send messages to `auth0.openai.com`, `burnermailbox.com`, and the user-configured CPA URL |
+
+---
+
+## Notes on specific permissions
+
+<Note>
+The `debugger` permission causes Chrome to display a banner — "SimpleAuthFlow is debugging this browser" — whenever the debugger API is active. This is normal behavior and only occurs briefly during step 8, when the extension needs to simulate a mouse click that cannot be triggered through the standard DOM API. The debugger is detached immediately after the click is dispatched.
+</Note>
+
+<Warning>
+The `<all_urls>` host permission grants the extension access to inject scripts and read page content on any website. This broad scope is required because the CPA URL is user-configurable and could point to any localhost port or remote host. If you are concerned about this permission, you can inspect the source code to verify that content scripts are only injected into the specific tabs managed by the extension.
+</Warning>
+
+## Declared content scripts
+
+The following content scripts are declared in `manifest.json` and injected automatically by Chrome on matching URLs. They do not require `scripting` permission because they are declared statically.
+
+| Script | Injected into |
+|--------|--------------|
+| `content/signup-page.js` | `https://auth0.openai.com/*`, `https://auth.openai.com/*`, `https://accounts.openai.com/*` |
+| `content/burner-mail.js` | `https://burnermailbox.com/mailbox*`, `https://burnermailbox.com/switch/*` |
+
+The `scripting` permission is used separately to inject `content/vps-panel.js` into the CPA tab dynamically, since the CPA URL is not known at install time.

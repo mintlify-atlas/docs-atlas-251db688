@@ -1,0 +1,152 @@
+---
+title: "Using Auto mode for hands-free OAuth registration"
+description: "Use SimpleAuthFlow's Auto mode to run one or more ChatGPT OAuth flows automatically. Configure run count, monitor step progress, and handle pauses."
+---
+
+Auto mode runs the full 9-step OAuth flow with zero interaction required. Once started, the extension opens the necessary tabs, fetches a Burner Mailbox email, fills all forms, retrieves verification codes, and completes the OAuth confirmation — all without manual input.
+
+## Starting a single run
+
+<Steps>
+  <Step title="Open the side panel">
+    Click the SimpleAuthFlow icon in the Chrome toolbar to open the side panel.
+  </Step>
+  <Step title="Verify the VPS URL">
+    Confirm the VPS field shows your CPA OAuth URL (default: `http://127.0.0.1:5173/#/oauth`). Edit and save if needed.
+  </Step>
+  <Step title="Click Auto">
+    Click the **Auto** button in the header. The extension immediately begins the flow.
+  </Step>
+  <Step title="Monitor the Workflow panel">
+    Each of the 9 steps updates in real time. Watch the Workflow section for status changes.
+  </Step>
+</Steps>
+
+### Step statuses
+
+| Status | Meaning |
+|--------|---------|
+| `pending` | Step has not started |
+| `running` | Step is actively executing |
+| `completed` | Step finished successfully |
+| `failed` | Step encountered an error |
+| `stopped` | Step was cancelled by the Stop button |
+
+---
+
+## Running multiple flows
+
+Set the number input next to the **Auto** button to any value between 1 and 50, then click **Auto**. The extension runs the full 9-step sequence that many times in sequence.
+
+Between runs, the extension calls `prepareStateForFreshAutoRun()`, which:
+
+- Resets all 9 step statuses to `pending`
+- Clears flow-specific data (OAuth URL, email, password, callback URL)
+- Preserves `vpsUrl` and `customPassword` so settings carry over
+
+The status bar updates after each run to show progress, for example: **Run 2/5**.
+
+If any run fails, the loop stops immediately. You can use **Continue** to resume from the last successful step within the failed run.
+
+---
+
+## AUTO_RUN_STATUS phases
+
+The background service worker broadcasts an `AUTO_RUN_STATUS` message to the side panel at each phase transition:
+
+| Phase | Meaning |
+|-------|---------|
+| `running` | A run is actively executing steps |
+| `waiting_email` | Email fetch failed; user action required |
+| `waiting_challenge` | Cloudflare challenge detected on Burner Mailbox |
+| `stopped` | The flow was stopped (by user or error) |
+| `complete` | All requested runs finished successfully |
+
+---
+
+## Continue button
+
+The **Continue** button resumes an interrupted flow from the correct position. It uses `getAutoResumeStep()` logic from `background.js`:
+
+1. Find the highest-numbered step with status `completed`.
+2. Resume from that step number plus one.
+3. If no steps are completed, fall back to the current `failed` or `stopped` step.
+4. If all steps are completed or all are `pending`, Continue is unavailable.
+
+Continue is disabled when no workflow is in progress.
+
+---
+
+## Stop button
+
+The **Stop** button is always clickable, even while a step is running. Clicking it:
+
+1. Sets the internal `stopRequested` flag.
+2. Sends a `STOP_FLOW` message to all registered content script tabs.
+3. Cancels all pending commands in the command queue.
+4. Rejects all active step waiters.
+5. Marks any currently `running` steps as `stopped`.
+6. Sets `autoRunning` to `false` and broadcasts phase `stopped`.
+
+<Note>
+Stop sets a flag checked between internal operations. If the current atomic operation — such as a DOM polling wait — is mid-execution, it completes before the stop takes effect. The flow halts at the next check point.
+</Note>
+
+---
+
+## Auto-pause scenarios
+
+The flow pauses automatically in two situations and waits for you to intervene before continuing.
+
+### Email fetch fails
+
+If Burner Mailbox cannot generate a new email (for example, due to a network error or daily limit), the flow pauses and the status bar shows the `waiting_email` phase.
+
+To recover:
+
+1. Click **Auto** next to the Email field to retry fetching from Burner Mailbox, or type/paste an email address manually into the Email field.
+2. Click **Continue** to resume the flow from step 3.
+
+### Cloudflare challenge on Burner Mailbox
+
+If burnermailbox.com shows a Cloudflare Turnstile challenge, the flow pauses and the status bar shows `waiting_challenge`. Detection signals include:
+
+- Page title matching "Just a Moment"
+- Presence of `iframe[src*="challenges.cloudflare.com"]`
+- Presence of `input[name="cf-turnstile-response"]`
+
+To recover:
+
+1. Switch to the Burner Mailbox browser tab (it stays open).
+2. Complete the CAPTCHA.
+3. Return to the side panel and click **Continue**.
+
+The extension waits up to 45 seconds after you click Continue for the mailbox page to return to a ready state before proceeding.
+
+---
+
+## Console section
+
+The Console section at the bottom of the side panel shows a running log of all activity. Each entry has a level:
+
+| Level | Color / Meaning |
+|-------|----------------|
+| `info` | General progress messages |
+| `ok` | Step or action completed successfully |
+| `warn` | Non-fatal issue, user may need to act |
+| `error` | Step failed with an error message |
+
+Click **Clear** to remove all log entries.
+
+---
+
+<Note>
+Burner Mailbox limits the number of email addresses that can be generated from the same IP or proxy within a single day to approximately 5. If you need more runs in one session, switch to a different proxy or VPN node and retry.
+</Note>
+
+---
+
+**Related guides**
+
+- [Semi-automatic mode and manual step control](/guides/semi-auto-mode)
+- [Troubleshooting SimpleAuthFlow](/guides/troubleshooting)

@@ -1,0 +1,260 @@
+---
+title: "SimpleAuthFlow internal chrome.runtime message API"
+description: "Reference for chrome.runtime messages used by SimpleAuthFlow's side panel and content scripts to communicate with the background service worker."
+---
+
+SimpleAuthFlow uses Chrome's runtime messaging system. Messages are sent between the side panel, content scripts, and background service worker using `chrome.runtime.sendMessage` and `chrome.tabs.sendMessage`. The background worker routes all incoming messages through a central `handleMessage` switch.
+
+<Note>
+This is an internal API. These messages are not intended for external use, but are documented here for debugging and extension development purposes.
+</Note>
+
+---
+
+## Outbound: side panel → background
+
+These messages are sent from the side panel UI to the background service worker.
+
+### `AUTO_RUN`
+
+Starts an automated multi-run flow from step 1.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `type` | `"AUTO_RUN"` | Message type |
+| `payload.totalRuns` | `number` | Number of sequential flows to run |
+
+---
+
+### `EXECUTE_STEP`
+
+Runs a specific step immediately, regardless of current flow state.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `type` | `"EXECUTE_STEP"` | Message type |
+| `payload.step` | `number` | Step number to execute (1–9) |
+| `payload.email` | `string` (optional) | Email address to save before executing |
+
+---
+
+### `CONTINUE_AUTO_RUN`
+
+Resumes an interrupted auto-run from the last successfully completed step.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `type` | `"CONTINUE_AUTO_RUN"` | Message type |
+
+No payload required.
+
+---
+
+### `RESUME_AUTO_RUN`
+
+Resumes an auto-run that is paused waiting for an email address or after a challenge.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `type` | `"RESUME_AUTO_RUN"` | Message type |
+| `payload.email` | `string` (optional) | Email address to save before resuming |
+
+---
+
+### `STOP_FLOW`
+
+Halts all operations immediately. Cancels pending commands, rejects all step waiters, and marks any running steps as stopped.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `type` | `"STOP_FLOW"` | Message type |
+
+No payload required.
+
+---
+
+### `RESET`
+
+Clears all session state. Preserved fields (`vpsUrl`, `customPassword`, `accounts`, `seenBurnerMailIds`) are written back after the clear.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `type` | `"RESET"` | Message type |
+
+No payload required.
+
+---
+
+### `FETCH_BURNER_EMAIL`
+
+Opens Burner Mailbox and fetches or generates an email address.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `type` | `"FETCH_BURNER_EMAIL"` | Message type |
+| `payload.generateNew` | `boolean` (optional) | If `true`, generates a new random email. If `false`, reads the current one. Defaults to `true`. |
+
+---
+
+### `CONTINUE_BURNER_AFTER_CHALLENGE`
+
+Resumes Burner Mailbox email fetch after a Cloudflare challenge has been completed by the user.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `type` | `"CONTINUE_BURNER_AFTER_CHALLENGE"` | Message type |
+| `payload.generateNew` | `boolean` (optional) | Whether to generate a new email after the challenge clears. Defaults to `true`. |
+
+---
+
+### `SAVE_SETTING`
+
+Persists one or both user settings to `chrome.storage.session`.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `type` | `"SAVE_SETTING"` | Message type |
+| `payload.vpsUrl` | `string` (optional) | New VPS URL to save |
+| `payload.customPassword` | `string` (optional) | New custom password to save |
+
+---
+
+### `SAVE_EMAIL`
+
+Saves an email address to state and broadcasts a `DATA_UPDATED` message to the side panel.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `type` | `"SAVE_EMAIL"` | Message type |
+| `payload.email` | `string` | Email address to save |
+
+---
+
+### `GET_STATE`
+
+Returns the full current state object from `chrome.storage.session`.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `type` | `"GET_STATE"` | Message type |
+
+No payload required. The response is the full state object.
+
+---
+
+## Broadcast: background → side panel
+
+These messages are sent from the background worker to the side panel using `chrome.runtime.sendMessage`. The side panel listens and updates the UI accordingly.
+
+### `DATA_UPDATED`
+
+Notifies the side panel that one or more data fields have changed.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `type` | `"DATA_UPDATED"` | Message type |
+| `payload.email` | `string` (optional) | Updated email address |
+| `payload.oauthUrl` | `string` (optional) | Updated OAuth URL retrieved from the VPS panel |
+| `payload.localhostUrl` | `string` (optional) | Updated localhost callback URL from step 8 |
+
+---
+
+### `STEP_STATUS_CHANGED`
+
+Notifies the side panel that a step's status has changed.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `type` | `"STEP_STATUS_CHANGED"` | Message type |
+| `payload.step` | `number` | Step number (1–9) |
+| `payload.status` | `string` | New status: `"pending"`, `"running"`, `"completed"`, `"failed"`, or `"stopped"` |
+
+---
+
+### `LOG_ENTRY`
+
+Delivers a new log entry to the side panel's console view.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `type` | `"LOG_ENTRY"` | Message type |
+| `payload.message` | `string` | Log message text |
+| `payload.level` | `string` | Log level: `"info"`, `"ok"`, `"warn"`, or `"error"` |
+| `payload.timestamp` | `number` | Unix timestamp in milliseconds |
+
+---
+
+### `AUTO_RUN_STATUS`
+
+Notifies the side panel of a phase change in the auto-run sequence.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `type` | `"AUTO_RUN_STATUS"` | Message type |
+| `payload.phase` | `string` | Current phase: `"running"`, `"waiting_email"`, `"waiting_challenge"`, `"stopped"`, or `"complete"` |
+| `payload.currentRun` | `number` | Index of the current run |
+| `payload.totalRuns` | `number` | Total number of runs requested |
+
+---
+
+### `AUTO_RUN_RESET`
+
+Signals that a fresh run has started within an auto-run sequence. The side panel uses this to clear the UI before the next run begins.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `type` | `"AUTO_RUN_RESET"` | Message type |
+
+No payload.
+
+---
+
+## Inbound: content scripts → background
+
+These messages originate from content scripts injected into managed tabs.
+
+### `CONTENT_SCRIPT_READY`
+
+Signals that a content script has loaded and is ready to receive commands. The background registers the tab and flushes any queued commands.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `type` | `"CONTENT_SCRIPT_READY"` | Message type |
+| `source` | `string` | Content script identifier (e.g. `"signup-page"`, `"burner-mail"`, `"vps-panel"`) |
+
+---
+
+### `STEP_COMPLETE`
+
+Reports that a step finished successfully.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `type` | `"STEP_COMPLETE"` | Message type |
+| `step` | `number` | Completed step number |
+| `payload` | `any` | Step-specific result data (e.g. `{ oauthUrl }` for step 1, `{ localhostUrl }` for step 8) |
+
+---
+
+### `STEP_ERROR`
+
+Reports that a step failed.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `type` | `"STEP_ERROR"` | Message type |
+| `step` | `number` | Failed step number |
+| `error` | `string` | Error message |
+
+---
+
+### `LOG`
+
+Forwards a log entry from a content script to the background, which stores it and broadcasts it to the side panel.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `type` | `"LOG"` | Message type |
+| `source` | `string` | Content script identifier |
+| `payload.message` | `string` | Log message text |
+| `payload.level` | `string` | Log level: `"info"`, `"ok"`, `"warn"`, or `"error"` |

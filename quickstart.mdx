@@ -1,80 +1,95 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+title: "Quickstart: run a ChatGPT OAuth flow automatically"
+description: "Get SimpleAuthFlow running end-to-end in minutes. Configure your CPA URL, click Auto, and watch the extension complete all 9 steps automatically."
 ---
 
-## Get started in three steps
+This guide walks you through running a complete ChatGPT OAuth registration flow using SimpleAuthFlow's automatic mode. By the end, you will have a new ChatGPT account registered through your local CPA with no manual steps.
 
-Get your documentation site running locally and make your first customization.
+## Prerequisites
 
-### Step 1: Set up your local environment
+Before starting, confirm the following:
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+- SimpleAuthFlow is installed and visible in the Chrome toolbar (see [Install SimpleAuthFlow](/installation))
+- CPA is running locally and accessible at `http://127.0.0.1:5173/#/oauth` (or your custom URL)
+- Your proxy or VPN node is active — Burner Mailbox rate-limits requests by IP, so a working proxy is required for reliable email fetching
 
-### Step 2: Deploy your changes
+## Run the flow
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+<Steps>
+  <Step title="Open the side panel">
+    Click the SimpleAuthFlow icon in the Chrome toolbar. The side panel opens alongside your current tab.
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+    If the icon is not visible, click the puzzle piece icon in the toolbar and pin SimpleAuthFlow.
+  </Step>
+  <Step title="Verify the VPS URL">
+    In the **Data** card at the top of the side panel, check the **VPS** field. It is pre-filled with:
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+    ```
+    http://127.0.0.1:5173/#/oauth
+    ```
 
-### Step 3: Go live
+    If your CPA runs on a different host or port, update this field now. Click the eye icon to toggle visibility of the URL.
+  </Step>
+  <Step title="Set a password (optional)">
+    The **Password** field is blank by default. Leave it blank to let the extension auto-generate a 14-character password, or type your own. Click **Show** to verify what you've entered.
+  </Step>
+  <Step title="Click Auto">
+    Click the **Auto** button in the top-right of the side panel. The extension immediately:
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+    1. Fetches a disposable email address from Burner Mailbox
+    2. Populates the **Email** field with the fetched address
+    3. Begins executing the 9-step workflow
+
+    The status bar below the Data card changes from **Ready** to the current step's description.
+  </Step>
+  <Step title="Monitor the Workflow panel">
+    The **Workflow** section shows all 9 steps. Each step indicator updates in real time:
+
+    - **Pending** — not yet started (grey)
+    - **Running** — currently executing (animated)
+    - **Completed** — finished successfully (green check)
+    - **Error** — step failed (red)
+
+    The progress counter in the top-right of the Workflow panel tracks how many steps have completed (for example, `5 / 9`).
+  </Step>
+  <Step title="Wait for completion">
+    When all 9 steps complete successfully, the Console section at the bottom of the side panel displays:
+
+    ```
+    Run 1/1 COMPLETE!
+    ```
+
+    The OAuth URL and Callback URL fields in the Data card are populated with the values captured during the flow.
+  </Step>
+</Steps>
+
+## Understanding the side panel
+
+| Section | Description |
+|---|---|
+| **VPS** | Your CPA URL. Pre-filled with `http://127.0.0.1:5173/#/oauth`. |
+| **Mail** | Always set to Burner Mailbox — the disposable email provider used for verification. |
+| **Email** | The disposable email address fetched by the extension, or one you paste manually. |
+| **Password** | The account password. Auto-generated if left blank. |
+| **OAuth** | The ChatGPT OAuth authorization URL captured during step 1. Populated automatically. |
+| **Callback** | The final callback URL submitted to CPA in step 9. Populated automatically. |
+| **Status bar** | Current state of the extension (Ready, running step name, error, etc.). |
+| **Workflow** | The 9-step pipeline with per-step status indicators and a progress counter. |
+| **Console** | Detailed log of all actions, errors, and state changes. Use **Clear** to reset. |
+
+<Note>
+**Cloudflare challenge:** Burner Mailbox occasionally shows a security verification (CAPTCHA or Cloudflare challenge) when the extension tries to fetch an email or read a verification code. If this happens, the status bar displays a prompt and a **Continue** button appears. Complete the verification in the Burner Mailbox tab that opened, then click **Continue** in the side panel. The extension resumes automatically.
+</Note>
+
+## Running multiple flows
+
+To run the full OAuth flow more than once in a single session, set the run count using the number input immediately to the left of the **Auto** button. For example, enter `3` to run 3 consecutive flows. Click **Auto** to start. The Console logs `Run N/3 COMPLETE!` after each completed flow.
+
+<Tip>
+Burner Mailbox limits are per IP. If you exhaust your daily limit (~5 flows), switch your proxy or VPN node and the limit typically resets.
+</Tip>
 
 ## Next steps
 
-Now that you have your docs running, explore these key features:
-
-<CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
-</CardGroup>
-
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>
+- [Auto mode in depth](/guides/auto-mode) — Learn about run counts, state reset between runs, and how auto mode handles errors.
+- [Troubleshooting](/guides/troubleshooting) — Steps for diagnosing Cloudflare challenges, email timeouts, and failed steps.

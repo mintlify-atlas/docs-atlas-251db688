@@ -1,0 +1,85 @@
+{
+  "projectType": "general",
+  "projectName": "SimpleAuthFlow",
+  "projectDescription": "A Chrome extension that automates the ChatGPT OAuth registration and login flow using Burner Mailbox disposable emails, enabling zero-config account creation in roughly one minute.",
+  "theme": "almond",
+  "primaryColor": "#f4e2b6",
+  "lightColor": "#7c7c80",
+  "darkColor": "#1f1f20",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "installation",
+              "quickstart"
+            ]
+          },
+          {
+            "group": "How It Works",
+            "pages": [
+              "how-it-works/overview",
+              "how-it-works/workflow-steps",
+              "how-it-works/burner-mailbox",
+              "how-it-works/vps-cpa-integration"
+            ]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "guides/auto-mode",
+              "guides/semi-auto-mode",
+              "guides/troubleshooting"
+            ]
+          },
+          {
+            "group": "Reference",
+            "pages": [
+              "reference/configuration",
+              "reference/message-api",
+              "reference/permissions",
+              "reference/changelog"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Zero-config installation — works out of the box with default CPA localhost URL",
+    "9-step automated OAuth flow from link extraction to final VPS verification",
+    "Burner Mailbox integration for disposable email auto-fetch and verification code polling",
+    "Auto-run mode for batch execution of multiple registration flows",
+    "Semi-automatic mode allowing manual takeover at any step and resumption of automation",
+    "Continue button for resuming interrupted flows from the last successful step",
+    "Cloudflare challenge detection with user-guided bypass and automatic resumption",
+    "Email resend retry logic (up to 3 rounds, 4-second polling window)",
+    "OpenAI terms/agreement page auto-handling to prevent flow interruptions",
+    "Stop button always clickable for immediate flow termination"
+  ],
+  "publicApiSurface": [
+    "Message: AUTO_RUN — start automated multi-run flow",
+    "Message: EXECUTE_STEP — run a specific numbered step (1–9)",
+    "Message: CONTINUE_AUTO_RUN — resume interrupted auto-run from last successful step",
+    "Message: RESUME_AUTO_RUN — resume after manual email entry or challenge bypass",
+    "Message: STOP_FLOW — immediately halt current flow",
+    "Message: RESET — clear all session state and start fresh",
+    "Message: FETCH_BURNER_EMAIL — open Burner Mailbox and retrieve a disposable email",
+    "Message: CONTINUE_BURNER_AFTER_CHALLENGE — resume email fetch after Cloudflare challenge",
+    "Message: SAVE_SETTING — persist vpsUrl and customPassword settings",
+    "Message: GET_STATE — retrieve full current extension state",
+    "Step 1: Get OAuth Link (from VPS/CPA panel)",
+    "Step 2: Open Signup page and click Register",
+    "Step 3: Fill email and password on auth page",
+    "Step 4: Poll Burner Mailbox for signup verification code and fill it",
+    "Step 5: Fill name and birthday on profile page",
+    "Step 6: Trigger OAuth login flow",
+    "Step 7: Poll Burner Mailbox for login verification code and fill it",
+    "Step 8: Auto-confirm OAuth authorization prompt",
+    "Step 9: Submit callback URL to VPS for final verification"
+  ]
+}

@@ -1,0 +1,114 @@
+---
+title: "How SimpleAuthFlow uses Burner Mailbox for email"
+description: "SimpleAuthFlow uses Burner Mailbox to automatically generate disposable email addresses and poll for ChatGPT verification codes without any manual email setup."
+---
+
+SimpleAuthFlow integrates with [Burner Mailbox](https://burnermailbox.com) to handle the disposable email address lifecycle entirely within the automated flow. Rather than requiring you to supply a real inbox or manage email accounts manually, the extension opens the Burner Mailbox web interface in a managed browser tab, generates a fresh random address, and polls that inbox for verification codes during steps 4 and 7.
+
+## What Burner Mailbox is and why it's used
+
+Burner Mailbox is a temporary email service that provides randomly generated addresses with a web-based inbox. SimpleAuthFlow uses it because:
+
+- No email account setup or credentials are required.
+- A new address can be generated programmatically by clicking UI buttons.
+- The inbox is readable directly from the page DOM — no API key or IMAP access needed.
+- The address is disposable, so each OAuth registration uses a fresh identity.
+
+## How the extension uses it
+
+### Opening the mailbox tab
+
+`background.js` manages Burner Mailbox through the `'burner-mail'` source key in the tab registry. When an email is needed, `fetchBurnerEmail()` calls:
+
+```javascript
+const tabId = await reuseOrCreateTab('burner-mail', 'https://burnermailbox.com/mailbox', {
+  reloadIfSameUrl: generateNew,
+});
+```
+
+If the Burner Mailbox tab is already open, the extension reuses it (and reloads it when generating a new address). If the tab was closed, a new one is created.
+
+### Generating a new address
+
+Once the page is ready, `burner-mail.js` clicks the "New" button to open the new-mailbox panel, then clicks the "Random" button (`form[wire:submit.prevent="random"] button`) to create a random address. It waits for the displayed email to change from the previous address before proceeding.
+
+```javascript
+// Selectors used to read the current email address
+const selectors = [
+  '#email_id',
+  '.actions #email_id',
+  '.in-app-actions #email_id',
+  '.in-app-actions .block.appearance-none',
+  '.actions .block.appearance-none',
+];
+```
+
+After generation, the extension clicks the Copy button (`.btn_copy`) to confirm the address is fully loaded, then reads the email text from the matched element.
+
+### Polling for verification codes
+
+During steps 4 (signup code) and 7 (login code), `background.js` calls `pollVerificationCodeWithRetry()`, which sends a `POLL_EMAIL` message to `burner-mail.js` with sender and subject filters. The content script:
+
+1. Snapshots existing inbox row IDs at poll start to distinguish new messages from old ones.
+2. Periodically calls `refreshMailbox()` to trigger a DOM refresh.
+3. Checks each inbox row for a text match against sender/subject filters (e.g., `openai`, `verify`, `verification`).
+4. Extracts the 6-digit code using pattern matching, including Chinese-language patterns (`/验证码[^0-9]*?(\d{6})/`).
+5. If the code is in the row preview, it is returned immediately. If not, the script clicks the row to open the message detail, reads the full text, and then clicks back.
+
+Seen message IDs are persisted in `chrome.storage.session` under the key `seenBurnerMailIds` to prevent the same email from being used twice across steps.
+
+## Verification code polling and resend retry
+
+`background.js` uses a resend-retry loop with up to 3 rounds per step:
+
+```
+Round 0: Poll Burner Mailbox for 2 attempts × 4 seconds = ~8 seconds
+  └─ No code found → request resend (2 clicks on the resend button)
+Round 1: Poll again for 2 × 4 seconds
+  └─ No code found → request resend again
+Round 2: Poll again for 2 × 4 seconds
+  └─ No code found → step fails
+```
+
+The resend is performed by sending `RESEND_VERIFICATION_EMAIL` to `signup-page.js`, which locates a button matching selectors such as `button[name="intent"][value="resend"]` or text matching `/resend|send again|重新发送/i` and clicks it twice. After clicking, the associated form is submitted using `form.requestSubmit(button)` to ensure the request is actually sent.
+
+## Cloudflare challenge handling
+
+Burner Mailbox occasionally shows a Cloudflare security challenge (the "Just a Moment" interstitial or a Turnstile widget). The extension detects this in both `burner-mail.js` and `background.js` by checking multiple signals:
+
+```javascript
+// Detection checks any of:
+/just a moment/i.test(document.title)
+Boolean(document.querySelector('iframe[src*="challenges.cloudflare.com"]'))
+Boolean(document.querySelector('input[name="cf-turnstile-response"]'))
+location.href.includes('__cf_chl')
+/performing security verification|verifies you are not a bot/i.test(bodyText)
+```
+
+When a challenge is detected mid-flow:
+
+1. `burner-mail.js` throws `"Burner Mailbox security verification required."`.
+2. `background.js` catches this error, pauses the current step, and broadcasts `AUTO_RUN_STATUS` with phase `'waiting_challenge'` to the side panel.
+3. The side panel displays a warning and shows a Continue button.
+4. You complete the Cloudflare challenge in the Burner Mailbox tab.
+5. Clicking Continue in the side panel sends `CONTINUE_BURNER_AFTER_CHALLENGE`, which calls `waitForBurnerMailboxReadyAfterChallenge(45000)` — polling every second until the mailbox UI becomes ready again.
+6. Once the page is ready, polling resumes automatically from where it paused.
+
+<Warning>
+If the Cloudflare challenge is not completed within 45 seconds of clicking Continue, the extension will log an error and re-display the challenge prompt. The auto-run will not proceed until the challenge is fully resolved and the mailbox page shows an email address or action buttons.
+</Warning>
+
+## Daily limits
+
+Under the same IP or proxy, Burner Mailbox typically allows approximately 5 automated flows per day before the service starts throttling new address generation or showing repeated challenges. To run more flows:
+
+- Switch to a different proxy node or VPN exit IP between batches.
+- The extension does not enforce any rate limit itself — the restriction comes from Burner Mailbox's server-side policies.
+
+<Note>
+The Burner Mailbox tab is reused between steps within the same run via `registerTab('burner-mail', tabId)` and `isTabAlive('burner-mail')`. The extension does not close the tab after step 4; it navigates back to the same tab for step 7 polling without reloading, preserving the inbox state.
+</Note>
+
+<Warning>
+If you close the Burner Mailbox tab manually while the flow is running (during step 4 or step 7 polling), the `isTabAlive('burner-mail')` check will return `false`. The extension will attempt to reopen the tab and navigate to `burnermailbox.com/mailbox`, but the inbox will reset to a new session, which may not contain the verification email for the current registration. This will likely cause step 4 or 7 to fail after exhausting all resend rounds.
+</Warning>

@@ -1,0 +1,143 @@
+---
+title: "Connecting SimpleAuthFlow to your VPS and CPA"
+description: "SimpleAuthFlow connects to a locally or remotely running CPA instance to extract the OAuth link (step 1) and submit the final callback URL (step 9)."
+---
+
+SimpleAuthFlow integrates with a CPA (Cost Per Action) panel — referred to as the VPS panel — at two points in the workflow: at the start of each run to extract the OAuth authorization URL, and at the end to submit the captured callback URL for final token exchange. The CPA is a separate service (typically a locally hosted Vite app) that manages Codex OAuth credentials and handles the server-side token exchange.
+
+## Step 1 — Get OAuth link
+
+### Opening the VPS panel tab
+
+At the start of step 1, `background.js` reads `state.vpsUrl` and calls:
+
+```javascript
+await reuseOrCreateTab('vps-panel', state.vpsUrl, {
+  inject: ['content/utils.js', 'content/vps-panel.js'],
+  reloadIfSameUrl: true,
+});
+```
+
+Unlike `signup-page.js` and `burner-mail.js`, `vps-panel.js` is **not** declared as a static content script in `manifest.json`. It is injected dynamically using `chrome.scripting.executeScript` after the tab finishes loading. This is because the VPS URL is user-configurable and not known at install time.
+
+### Extracting the OAuth URL
+
+Once injected, `vps-panel.js` receives an `EXECUTE_STEP` message with step 1 and runs `step1_getOAuthLink()`:
+
+<Steps>
+  <Step title="Wait for the Codex OAuth card">
+    The script calls `waitForElementByText('.card-header', /codex/i, 30000)` to wait up to 30 seconds for the CPA page to load and auto-navigate from `#/login` to `#/oauth`. This accommodates the CPA's own login redirect.
+  </Step>
+  <Step title="Click the login button">
+    The primary button inside the card header (`button.btn.btn-primary`) is clicked to initiate the OAuth flow on the CPA side. If the button is already disabled (the CPA is loading), the click is skipped and the script proceeds to wait for the URL.
+  </Step>
+  <Step title="Read the auth URL">
+    The script waits for `[class*="authUrlValue"]` to populate:
+
+    ```javascript
+    // CPA DOM structure after clicking login:
+    // <div class="OAuthPage-module__authUrlValue___axvUJ">
+    //   https://auth.openai.com/authorize?...
+    // </div>
+    authUrlEl = await waitForElement('[class*="authUrlValue"]', 15000);
+    const oauthUrl = authUrlEl.textContent.trim();
+    ```
+
+    The URL is validated to start with `http`. It is then reported to `background.js` via `STEP_COMPLETE` with `{ oauthUrl }` and stored in `state.oauthUrl`.
+  </Step>
+</Steps>
+
+## Step 9 — VPS verify
+
+After step 8 captures the OAuth callback redirect (a `localhost` URL containing the authorization code), `background.js` submits it to the CPA for final token exchange.
+
+### Injecting the script
+
+For step 9, `background.js` injects `vps-panel.js` directly rather than going through the `reuseOrCreateTab` readiness queue:
+
+```javascript
+await chrome.scripting.executeScript({
+  target: { tabId },
+  files: ['content/utils.js', 'content/vps-panel.js'],
+});
+await new Promise(r => setTimeout(r, 1000));
+
+// Send command directly — bypass queue/ready mechanism
+await chrome.tabs.sendMessage(tabId, {
+  type: 'EXECUTE_STEP',
+  step: 9,
+  source: 'background',
+  payload: { localhostUrl: state.localhostUrl },
+});
+```
+
+The 1-second wait after injection ensures the script is fully initialized before the message is sent.
+
+### Submitting the callback URL
+
+`vps-panel.js` receives the `localhostUrl` (e.g., `http://localhost:1455/auth/callback?code=...&state=...`) and runs `step9_vpsVerify()`:
+
+<Steps>
+  <Step title="Find the callback input">
+    ```javascript
+    // Primary selector
+    urlInput = await waitForElement('[class*="callbackSection"] input.input', 10000);
+    // Fallback selector
+    urlInput = await waitForElement('input[placeholder*="localhost"]', 5000);
+    ```
+  </Step>
+  <Step title="Fill the URL and submit">
+    The callback URL is filled into the input using `fillInput()` (which dispatches React-compatible `input` and `change` events). The "提交回调 URL" button is then found and clicked:
+
+    ```javascript
+    submitBtn = await waitForElementByText(
+      '[class*="callbackActions"] button, [class*="callbackSection"] button',
+      /提交/,
+      5000
+    );
+    simulateClick(submitBtn);
+    ```
+  </Step>
+  <Step title="Wait for confirmation">
+    The script waits for a status element matching `/认证成功/` to confirm the CPA successfully exchanged the code for tokens. If the element does not appear within 30 seconds, the current status text is logged as a warning and the step still completes.
+  </Step>
+</Steps>
+
+## Default VPS URL
+
+The VPS input in the side panel is pre-filled with:
+
+```
+http://127.0.0.1:5173/#/oauth
+```
+
+This is the default address for a locally running Vite development server serving the CPA application at the `/oauth` route.
+
+## Changing the VPS URL
+
+Update the VPS URL field in the side panel. The field is an `input#input-vps-url` element. When the value changes, the side panel sends:
+
+```javascript
+chrome.runtime.sendMessage({
+  type: 'SAVE_SETTING',
+  payload: { vpsUrl: newUrl },
+});
+```
+
+`background.js` persists the value to `chrome.storage.session` immediately. The URL takes effect on the next run — there is no need to reset the flow.
+
+The eye icon button (`#btn-toggle-vps`) next to the VPS URL field toggles the input between `type="text"` and `type="password"` to show or hide the URL. This is useful when screen sharing or recording.
+
+<Note>
+`vpsUrl` is one of the fields explicitly preserved by `resetState()` in `background.js`. When you click the Reset button to clear a failed run, your VPS URL is restored from the previous session data automatically — you do not need to re-enter it.
+
+```javascript
+const prev = await chrome.storage.session.get(['vpsUrl', 'customPassword', /* ... */]);
+await chrome.storage.session.clear();
+await chrome.storage.session.set({ ...DEFAULT_STATE, vpsUrl: prev.vpsUrl || '', /* ... */ });
+```
+</Note>
+
+<Warning>
+If the CPA is not running when step 1 is triggered, `reuseOrCreateTab` will open the tab but the page will not render the Codex OAuth card. `vps-panel.js` will wait the full 30-second timeout before failing with `"Codex OAuth card did not appear after 30s."` Start the CPA service before running the flow, or ensure the VPS URL is reachable before clicking Auto or step 1.
+</Warning>

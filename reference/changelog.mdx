@@ -1,0 +1,70 @@
+---
+title: "SimpleAuthFlow changelog and version history"
+description: "All changes in SimpleAuthFlow since its fork from StepFlow-Duck v1.0, including zero-config setup, semi-auto mode, Cloudflare handling, and the Continue button."
+---
+
+SimpleAuthFlow is a third-generation fork of [StepFlow-Duck](https://github.com/whwh1233/StepFlow-Duck) v1.0, originally created by whwh1233. It was further modified by "寸铁" in a second-generation fork, and then extended by NyxTides into the current release.
+
+---
+
+## v1.3.2 (current)
+
+### 1. Removed personal config dependencies
+
+Deleted the original extension's requirements for a manually configured DuckDuckGo email address and related Duck settings. The extension now works immediately after installation with no email setup required.
+
+### 2. Zero-config out-of-the-box experience
+
+The VPS URL input is pre-filled with `http://127.0.0.1:5173/#/oauth`. No email address, phone number, or plugin configuration is needed before starting. The default settings are designed for running CPA locally on the default port.
+
+### 3. Simplified local CPA callback and verification handling
+
+Adapted the final callback and verification steps for local CPA use. The extension now supports:
+
+- The original server-side verification path
+- Direct auth success detection (when the auth page completes without a redirect)
+- Localhost URL callback handling
+
+Both direct auth success and localhost URL callback modes are handled automatically in step 8.
+
+### 4. Improved email resend fault tolerance
+
+When a verification email is not detected within 4 seconds of the expected arrival window, the extension automatically returns to the auth page and triggers a resend. The retry logic runs up to 3 rounds before marking the step as failed. In practice, most runs succeed on the first attempt.
+
+### 5. OpenAI terms/agreement page auto-handling
+
+OpenAI occasionally shows an agreement confirmation or terms acceptance page mid-flow. The extension now detects these pages and automatically dismisses them, preventing the flow from stalling on unexpected prompts.
+
+### 6. Burner Mailbox security verification wait-and-continue
+
+Cloudflare challenges on the Burner Mailbox site can appear at three points in the flow: during initial email generation, during the first mailbox check (step 4), and during the second mailbox check (step 7). When a challenge is detected, the extension:
+
+1. Displays a clear prompt instructing the user to complete the verification on the mailbox tab
+2. Waits for the user to click Continue in the side panel
+3. Polls until the mailbox page returns to a normal state
+4. Resumes the email or verification code retrieval automatically
+
+### 7. Semi-auto mode and manual step takeover
+
+Workflow step buttons in the side panel can now be clicked in any order, independent of the current flow state. If any step fails or is interrupted, the user can manually handle that step and then click any subsequent step to resume from that point. The extension continues to automate all remaining steps after manual intervention.
+
+### 8. Workflow Continue button
+
+A Continue button has been added to the Workflow section of the side panel. It resumes the flow from the next step after the last successfully completed step — rather than restarting from the most recently failed step. The button is visually emphasized so it is easy to locate after an interruption.
+
+### 9. Stop button always clickable
+
+The Stop button is now always active and can be clicked at any point during a flow, including while a step is running. Clicking Stop sends an immediate termination signal to all content scripts and cancels all pending operations. Previously the button was grayed out during certain phases.
+
+### 10. Rolled back birthday dropdown compatibility
+
+A previous version added handling for birthday fields rendered as dropdown menus. This caused reliability issues for some users. The birthday fill logic has been reverted to the earlier input-based approach, which is more stable across the target site's current layout. Dropdown compatibility may be reintroduced in a future version once the root cause is identified.
+
+---
+
+## Prior versions
+
+| Version | Author | Notes |
+|---------|--------|-------|
+| v1.0 | whwh1233 | Original StepFlow-Duck release |
+| (unreleased) | 寸铁 | Second-generation modifications adding flow improvements and additional automation |

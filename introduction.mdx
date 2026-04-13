@@ -1,0 +1,51 @@
+---
+title: "SimpleAuthFlow: Chrome extension for ChatGPT OAuth"
+description: "SimpleAuthFlow automates the full ChatGPT OAuth registration flow — disposable email, verification codes, and OAuth callback — with zero manual configuration."
+---
+
+SimpleAuthFlow is a Chrome extension that automates the entire ChatGPT OAuth account registration process. If you run a local ChatGPT Proxy Agent (CPA) and need to register ChatGPT accounts through OAuth without manually handling disposable emails, verification codes, and callback URLs, SimpleAuthFlow does all of that for you.
+
+## What problem it solves
+
+Manually creating a ChatGPT account through an OAuth flow requires navigating multiple pages, obtaining a disposable email address, copying verification codes from a mailbox, filling out signup forms, and finally submitting an OAuth callback URL. Repeating this process is slow and error-prone. SimpleAuthFlow reduces the entire sequence to a single click.
+
+## Key capabilities
+
+<CardGroup cols={2}>
+  <Card title="Zero-config auto mode" icon="play" href="/quickstart">
+    Works out of the box with the default CPA localhost URL. No email setup, no phone number, no configuration files required.
+  </Card>
+  <Card title="Burner Mailbox integration" icon="envelope" href="/how-it-works/burner-mailbox">
+    Automatically fetches a disposable email address and polls for verification codes from Burner Mailbox — no personal email needed.
+  </Card>
+  <Card title="9-step automated workflow" icon="list-check" href="/how-it-works/workflow-steps">
+    A structured pipeline of 9 steps handles everything from the OAuth link to the final CPA callback, with real-time status tracking in the side panel.
+  </Card>
+  <Card title="Semi-auto mode" icon="hand" href="/guides/semi-auto-mode">
+    Take over any step manually, then resume automation from where you left off. Useful when the email link becomes unreliable or Cloudflare challenges interrupt the flow.
+  </Card>
+</CardGroup>
+
+## How SimpleAuthFlow works
+
+SimpleAuthFlow runs as a Chrome side panel alongside your browser. When you click **Auto**, it executes a sequential pipeline:
+
+1. **CPA request** — Opens your CPA URL and retrieves the ChatGPT OAuth authorization link.
+2. **OAuth link** — Navigates to the OpenAI authorization endpoint.
+3. **Signup** — Fills in the email address and generated password on the ChatGPT signup form.
+4. **Email verification** — Opens Burner Mailbox, retrieves the signup verification code, and submits it.
+5. **Profile** — Fills in the display name and birthday fields to complete account creation.
+6. **OAuth login** — Logs into the newly created account via the OAuth flow.
+7. **Login code** — Returns to Burner Mailbox a second time to retrieve the login verification code.
+8. **OAuth confirmation** — Automatically accepts any OpenAI usage policy or confirmation prompts.
+9. **Callback** — Submits the final OAuth callback URL back to your local CPA to complete registration.
+
+Each step shows a `pending → running → completed` status in the Workflow panel, and all activity is logged to the Console section.
+
+<Note>
+SimpleAuthFlow is designed for personal use. Under default settings, Burner Mailbox allows approximately 5 flows per day before the request fingerprint is rate-limited. Switching your proxy or VPN node typically resets this limit.
+</Note>
+
+<Note>
+**Prerequisite:** SimpleAuthFlow requires CPA (ChatGPT Proxy Agent) running locally. The default CPA URL is `http://127.0.0.1:5173/#/oauth`. If your CPA runs on a different port or host, update the VPS field in the side panel before starting a flow.
+</Note>

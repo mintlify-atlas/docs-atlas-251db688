@@ -1,0 +1,156 @@
+---
+title: "SimpleAuthFlow's 9-step OAuth workflow explained"
+description: "Walk through each of SimpleAuthFlow's 9 automated steps — from extracting the OAuth link to submitting the final VPS callback — and how each can fail."
+---
+
+SimpleAuthFlow executes the ChatGPT OAuth flow as a sequential 9-step pipeline. Each step is initiated by `background.js`, delegated to the appropriate content script, and awaited with a 120-second timeout via `waitForStepComplete()`. Steps can be run individually from the side panel or chained together using the Auto button. If Auto mode is interrupted, the workflow can resume from the last incomplete step.
+
+<Note>
+Every step has a 120-second timeout enforced by `waitForStepComplete(step, 120000)` in `background.js`. If a step does not complete within that window, it is marked `failed` and the error is surfaced in the side panel log.
+</Note>
+
+<Steps>
+  <Step title="Get OAuth Link">
+    **Content script:** `content/vps-panel.js` (injected dynamically)
+
+    `background.js` opens the URL configured in the VPS input field (`state.vpsUrl`) and injects `content/utils.js` and `content/vps-panel.js` into the tab using `chrome.scripting.executeScript`. It then sends an `EXECUTE_STEP` message with step 1.
+
+    `vps-panel.js` waits up to 30 seconds for a `.card-header` element containing "Codex" to appear (allowing time for the CPA's auto-login and redirect from `#/login` to `#/oauth`). It then clicks the primary login button and waits for the `[class*="authUrlValue"]` element to populate with the OAuth URL. The URL is reported back as `STEP_COMPLETE` with `{ oauthUrl }`, which `background.js` stores in `state.oauthUrl`.
+
+    <Accordion title="Failure conditions">
+      - **No VPS URL configured**: Step fails immediately with `"No VPS URL configured. Enter VPS address in Side Panel first."` if `state.vpsUrl` is empty.
+      - **Codex OAuth card does not appear**: If the CPA page does not render the Codex card within 30 seconds, the step fails with a message indicating the page may still be loading or the user is not logged in.
+      - **No login button found**: If the card appears but has no `button.btn.btn-primary` inside the header, the step fails.
+      - **Auth URL does not populate**: If clicking the login button does not produce a URL in `[class*="authUrlValue"]` within 15 seconds, the step fails with a message to check if the Codex service is running.
+      - **Invalid URL returned**: If the extracted text does not start with `http`, the step fails.
+    </Accordion>
+  </Step>
+
+  <Step title="Open Signup">
+    **Content script:** `content/signup-page.js` (injected via `manifest.json` on `auth0.openai.com`, `auth.openai.com`, `accounts.openai.com`)
+
+    `background.js` calls `reuseOrCreateTab('signup-page', state.oauthUrl)` to navigate the managed signup tab to the OAuth authorization URL from step 1. It then sends `EXECUTE_STEP` with step 2 to `signup-page.js`.
+
+    `signup-page.js` scans the page for a Register or Sign Up element using a broad text match (`/sign\s*up|register|create\s*account|注册/i`) across `a`, `button`, `[role="button"]`, and `[role="link"]` elements. It also falls back to checking for `a[href*="signup"]` or `a[href*="register"]`. Once found, it reports `STEP_COMPLETE` for step 2 and then simulates a click to navigate to the registration form.
+
+    <Accordion title="Failure conditions">
+      - **No OAuth URL**: Step fails immediately if `state.oauthUrl` is null (step 1 not completed).
+      - **Register button not found**: If neither the text-based nor href-based search finds a matching element within 10–15 seconds, the step fails with the current page URL included in the error to help with debugging.
+    </Accordion>
+  </Step>
+
+  <Step title="Fill Email / Password">
+    **Content script:** `content/signup-page.js`
+
+    Before sending the command, `background.js` determines the password: if `state.customPassword` is set, it uses that; otherwise it calls `generatePassword()` to produce a 14-character random password containing at least one uppercase letter, lowercase letter, digit, and symbol. The email and password are saved to `state.accounts[]` as `{ email, password, createdAt }` and stored in session state.
+
+    `signup-page.js` locates the email input using a range of selectors (`input[type="email"]`, `input[name="email"]`, `input[name="username"]`, etc.) and fills it. If no password field is visible on the same page, it submits the email form first and waits for the password field to appear. After filling the password, it reports `STEP_COMPLETE` (before submitting) and then clicks the submit button — the early report is intentional because form submission causes a page navigation that would break the message channel.
+
+    <Accordion title="Failure conditions">
+      - **No email address**: Step fails immediately with `"No email address. Paste email in Side Panel first."` if `state.email` is null.
+      - **Email input not found**: If no matching email input appears within 10 seconds, the step fails.
+      - **Password input not found**: If the password field does not appear after email submission within 10 seconds, the step fails.
+    </Accordion>
+  </Step>
+
+  <Step title="Get Signup Code">
+    **Content script:** `content/burner-mail.js` (polls) + `content/signup-page.js` (fills code)
+
+    `background.js` runs `pollVerificationCodeWithRetry()` for step 4 with sender filters `['openai', 'noreply', 'verify', 'auth', 'chatgpt']` and subject filters `['verify', 'verification', 'code', '验证', 'confirm']`.
+
+    The polling loop runs up to 3 resend rounds. In each round, `background.js` sends a `POLL_EMAIL` message to `burner-mail.js` with `maxAttempts: 2` and `intervalMs: 4000`. If no matching email is found within that 4-second window, `background.js` requests a resend by sending `RESEND_VERIFICATION_EMAIL` to `signup-page.js` (which clicks the resend button twice). This cycle repeats up to 3 times before the step fails.
+
+    When a code is found, `burner-mail.js` extracts it using pattern matching for 6-digit codes and reports it back. `background.js` then sends a `FILL_CODE` message with step 4 to `signup-page.js`, which fills the code into the verification input and submits.
+
+    <Accordion title="Failure conditions">
+      - **No email arrives**: After 3 resend rounds (each with a 4-second polling window), the step fails with `"Signup verification email not received after 3 resend rounds."`.
+      - **Signup tab closed**: If the `signup-page` tab is closed before the code can be filled, the step fails with `"Signup page tab was closed. Cannot fill verification code."`.
+      - **Cloudflare challenge on Burner Mailbox**: Polling pauses and the side panel shows a warning asking the user to complete the challenge, then click Continue (see [Burner Mailbox email automation](/how-it-works/burner-mailbox)).
+      - **Verification code input not found**: If `signup-page.js` cannot locate a code input within 10 seconds, it reports a step error.
+    </Accordion>
+  </Step>
+
+  <Step title="Fill Name / Birthday">
+    **Content script:** `content/signup-page.js`
+
+    `background.js` calls `generateRandomName()` (from `data/names.js`) and `generateRandomBirthday()` to produce a random full name and birthdate. These are sent to `signup-page.js` as `{ firstName, lastName, year, month, day }`.
+
+    `signup-page.js` fills the `input[name="name"]` field with the combined full name. It then detects the birthday UI: either a React Aria `DateField` with three `[role="spinbutton"]` elements (one each for year, month, day), a hidden `input[name="birthday"]`, or a plain `input[name="age"]`. The appropriate field(s) are filled accordingly. If a consent checkbox (`input[name="allCheckboxes"]`) is present and unchecked, it is also checked before the page is submitted.
+
+    <Accordion title="Failure conditions">
+      - **Name input not found**: If no `input[name="name"]` or equivalent appears within 10 seconds, the step fails.
+      - **No birthday or age field**: If neither the date spinners, hidden birthday input, nor age input appear within 10 seconds, the step fails.
+      - **Birthday data missing for birthday mode**: If the page shows birthday spinners but the payload lacks year/month/day values, the step fails.
+    </Accordion>
+  </Step>
+
+  <Step title="Login via OAuth">
+    **Content script:** `content/signup-page.js`
+
+    `background.js` reuses the `'signup-page'` tab and navigates it back to `state.oauthUrl`. This causes the same tab that handled registration to now show the login page. `signup-page.js` (re-injected at `document_idle` after navigation) handles the login flow.
+
+    `signup-page.js` fills the email, submits to advance to the password field, then fills the password and submits. It reports `STEP_COMPLETE` with `{ needsOTP: true }` before submitting the password form, again to avoid losing the message channel on page navigation. If no password field appears within 25 seconds (OTP-only flow), it reports complete immediately.
+
+    <Accordion title="Failure conditions">
+      - **No OAuth URL**: Step fails if `state.oauthUrl` is null.
+      - **No email**: Step fails if `state.email` is null.
+      - **Email input not found**: If no email input is found within 15 seconds, the step fails.
+      - **Password field never appears**: Logged as a warning; the step still completes since some flows use OTP-only login.
+    </Accordion>
+  </Step>
+
+  <Step title="Get Login Code">
+    **Content script:** `content/burner-mail.js` (polls) + `content/signup-page.js` (fills code)
+
+    Identical polling logic to step 4, but with `filterAfterTimestamp` set to `state.lastEmailTimestamp` (the timestamp of the signup verification email) to ensure only newer messages are matched. Subject filters include `'login'` in addition to the step-4 filters.
+
+    After finding the code, `background.js` sends `FILL_CODE` with step 7 to `signup-page.js`, which fills the login verification code and submits.
+
+    <Accordion title="Failure conditions">
+      - **No login verification email**: After 3 resend rounds, fails with `"Login verification email not received after 3 resend rounds."`.
+      - **Auth tab closed**: Fails with `"Auth page tab was closed. Cannot fill verification code."`.
+      - **Cloudflare challenge**: Same pause-and-continue behavior as step 4.
+    </Accordion>
+  </Step>
+
+  <Step title="OAuth Auto Confirm">
+    **Content script:** `content/signup-page.js` (locates button) + Chrome Debugger API (performs click)
+
+    After login and verification, the OpenAI auth page shows a consent screen ("使用 ChatGPT 登录到 Codex") with a "继续" (Continue) submit button. Standard DOM `.click()` events are blocked by the page's security policy, so the extension uses the Chrome Debugger API to synthesize a real mouse click.
+
+    `background.js` sets up two concurrent operations before sending the command:
+    1. A `chrome.webNavigation.onBeforeNavigate` listener that watches for any navigation to `http://localhost` (the OAuth callback redirect).
+    2. A polling interval that probes the tab's URL and page content every 700ms for a `localhost` URL or a success page heading.
+
+    `signup-page.js` locates the "继续" button (using the specific CSS class `button[type="submit"]._primary_3rdp0_107` or text match), scrolls it into view, focuses it, and returns its bounding rectangle. `background.js` then calls `clickWithDebugger(tabId, rect)`, which attaches the Chrome Debugger to the tab, dispatches `mouseMoved`, `mousePressed`, and `mouseReleased` Input events at the button's center coordinates, and detaches the debugger.
+
+    The `localhost` redirect URL is captured and stored as `state.localhostUrl`. If the page shows an "Authentication Successful" heading instead of redirecting, `background.js` sets `state.directAuthSuccess = true` and marks step 9 as completed automatically.
+
+    <Accordion title="Failure conditions">
+      - **No OAuth URL**: Step fails immediately if `state.oauthUrl` is null.
+      - **"继续" button not found**: If the button does not appear on the consent page within 10 seconds, the step fails.
+      - **Button remains disabled**: If the button is found but stays `disabled` for more than 8 seconds, the step fails.
+      - **Button has no size**: If `getBoundingClientRect()` returns zero width or height, the step fails before attempting the debugger click.
+      - **Debugger attach failed**: If DevTools is already open on the auth tab, `chrome.debugger.attach()` will fail. The error message instructs the user to close DevTools and retry.
+      - **No localhost redirect captured**: If neither the webNavigation listener nor the polling interval captures a `localhost` URL within 120 seconds, the step times out.
+    </Accordion>
+  </Step>
+
+  <Step title="VPS Verify">
+    **Content script:** `content/vps-panel.js` (injected dynamically)
+
+    `background.js` opens or reuses the VPS panel tab (`state.vpsUrl`), injects `content/utils.js` and `content/vps-panel.js` directly via `chrome.scripting.executeScript`, and sends `EXECUTE_STEP` with step 9 and `{ localhostUrl: state.localhostUrl }` as the payload.
+
+    If `state.directAuthSuccess` is `true` and no `localhostUrl` was captured (the auth page showed a success screen directly in step 8), step 9 is skipped and marked completed automatically.
+
+    Otherwise, `vps-panel.js` locates the callback URL input (`[class*="callbackSection"] input.input` or `input[placeholder*="localhost"]`), fills it with the captured `localhost` redirect URL, and clicks the "提交回调 URL" submit button. It then waits for a `.status-badge` or `[class*="status"]` element containing "认证成功" to confirm the token exchange succeeded.
+
+    <Accordion title="Failure conditions">
+      - **No localhost URL**: Step fails immediately if `state.localhostUrl` is null (step 8 not completed).
+      - **No VPS URL**: Step fails immediately if `state.vpsUrl` is empty.
+      - **Callback input not found**: If neither the primary nor fallback selector finds an input within 10–15 seconds, the step fails.
+      - **Submit button not found**: If no button matching `/提交回调/` is found within 5–10 seconds, the step fails.
+      - **CPA not running**: If the VPS URL returns an error page or blank page, script injection will succeed but the DOM selectors will not find the expected elements, causing the step to fail after their respective timeouts.
+    </Accordion>
+  </Step>
+</Steps>

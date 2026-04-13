@@ -1,0 +1,124 @@
+---
+title: "SimpleAuthFlow architecture and component overview"
+description: "SimpleAuthFlow orchestrates five components — background service worker, side panel, and three content scripts — to automate the ChatGPT OAuth flow end-to-end."
+---
+
+SimpleAuthFlow is a Chrome extension that automates the full ChatGPT OAuth registration and authorization process. At its core, a background service worker acts as the central orchestrator, directing three content scripts and surfacing progress to a side panel UI. Every automated action — opening tabs, filling forms, polling for verification emails, and submitting the final callback URL — flows through this coordinated architecture.
+
+## Components
+
+<CardGroup cols={2}>
+  <Card title="background.js" icon="bolt">
+    The service worker that owns all state, tab management, step execution, and message routing. Every step is initiated and awaited here; content scripts are just executors.
+  </Card>
+  <Card title="sidepanel.js" icon="layout-panel-left">
+    The Chrome side panel UI. Displays step statuses, live logs, and controls (Auto, Stop, Reset). Sends user actions to `background.js` and receives `DATA_UPDATED`, `STEP_STATUS_CHANGED`, and `LOG_ENTRY` messages.
+  </Card>
+  <Card title="content/signup-page.js" icon="file-pen">
+    Injected automatically on `auth0.openai.com`, `auth.openai.com`, and `accounts.openai.com`. Handles clicking Register (step 2), filling email and password (step 3), filling verification codes (steps 4 and 7), filling name and birthday (step 5), triggering login (step 6), and locating the OAuth confirm button (step 8).
+  </Card>
+  <Card title="content/burner-mail.js" icon="mail">
+    Injected automatically on `burnermailbox.com/mailbox*`. Generates disposable email addresses and polls the inbox for ChatGPT verification codes during steps 4 and 7.
+  </Card>
+  <Card title="content/vps-panel.js" icon="server">
+    Injected dynamically (not a static content script) into the user-configured VPS/CPA URL. Extracts the OAuth authorization URL from the CPA UI during step 1, and submits the final callback URL during step 9.
+  </Card>
+</CardGroup>
+
+## How components communicate
+
+All inter-component communication uses `chrome.runtime` messaging. The flow follows two directions:
+
+- **Background → content scripts**: `background.js` calls `chrome.tabs.sendMessage()` (via `sendToContentScript()`) to dispatch `EXECUTE_STEP`, `FILL_CODE`, `STEP8_FIND_AND_CLICK`, and `RESEND_VERIFICATION_EMAIL` commands.
+- **Content scripts → background**: Scripts call `chrome.runtime.sendMessage()` to report `CONTENT_SCRIPT_READY`, `STEP_COMPLETE`, `STEP_ERROR`, and `LOG` messages.
+- **Background → side panel**: `background.js` broadcasts `STEP_STATUS_CHANGED`, `DATA_UPDATED`, `LOG_ENTRY`, and `AUTO_RUN_STATUS` messages; the side panel listens with `chrome.runtime.onMessage`.
+- **Side panel → background**: The side panel sends `EXECUTE_STEP`, `AUTO_RUN`, `STOP_FLOW`, `RESET`, `SAVE_SETTING`, `FETCH_BURNER_EMAIL`, and other action messages.
+
+```javascript
+// Example: background dispatching a step to a content script
+await sendToContentScript('signup-page', {
+  type: 'EXECUTE_STEP',
+  step: 3,
+  source: 'background',
+  payload: { email: state.email, password },
+});
+
+// Example: content script reporting completion
+chrome.runtime.sendMessage({ type: 'STEP_COMPLETE', step: 3, payload: { email } });
+```
+
+## Session state
+
+All runtime state is stored in `chrome.storage.session`, which persists for the lifetime of the browser session but is cleared on restart. The service worker calls `chrome.storage.session.setAccessLevel({ accessLevel: 'TRUSTED_AND_UNTRUSTED_CONTEXTS' })` at startup so that content scripts can also read session state directly when needed.
+
+The canonical shape is defined by `DEFAULT_STATE` in `background.js`:
+
+| Field | Type | Description |
+|---|---|---|
+| `currentStep` | `number` | The step number currently being executed (0 = idle) |
+| `stepStatuses` | `object` | Map of step numbers 1–9 to `'pending'`, `'running'`, `'completed'`, `'failed'`, or `'stopped'` |
+| `autoRunning` | `boolean` | Whether an auto-run loop is active |
+| `autoRunCurrentRun` | `number` | Current run index within a multi-run auto-run |
+| `autoRunTotalRuns` | `number` | Total number of runs configured |
+| `oauthUrl` | `string \| null` | The OAuth authorization URL extracted by step 1 |
+| `email` | `string \| null` | The disposable email address in use |
+| `password` | `string \| null` | The generated or custom password for this run |
+| `accounts` | `array` | Array of `{ email, password, createdAt }` records saved across resets |
+| `lastEmailTimestamp` | `number \| null` | Timestamp of the last received verification email, used to filter duplicates in step 7 |
+| `localhostUrl` | `string \| null` | The `localhost` redirect URL captured by step 8 |
+| `directAuthSuccess` | `boolean` | Set to `true` if step 8 detected a direct success page (skips step 9) |
+| `flowStartTime` | `number \| null` | Timestamp when step 1 was first executed in this run |
+| `tabRegistry` | `object` | Map of source keys to `{ tabId, ready }` (see Tab registry below) |
+| `logs` | `array` | Rolling log buffer, capped at 500 entries |
+| `vpsUrl` | `string` | The VPS/CPA panel URL — persisted across resets |
+| `customPassword` | `string` | User-specified password override — persisted across resets |
+
+<Note>
+`vpsUrl` and `customPassword` survive `resetState()` calls. When the user clicks Reset, all transient flow state is cleared, but these settings are restored from the previous session data so you do not need to re-enter them between runs.
+</Note>
+
+## Tab registry
+
+`background.js` tracks every managed browser tab in the `tabRegistry` field of session state. Each entry maps a **source key** (a short string identifier) to `{ tabId, ready }`.
+
+| Source key | Tab purpose |
+|---|---|
+| `'signup-page'` | OpenAI auth pages (`auth0.openai.com`, `auth.openai.com`, `accounts.openai.com`) |
+| `'burner-mail'` | Burner Mailbox (`burnermailbox.com/mailbox`) |
+| `'vps-panel'` | The user-configured VPS/CPA URL |
+
+When `background.js` needs to open a tab, it calls `reuseOrCreateTab(source, url, options)`. This function checks whether a tab for that source is already alive (via `isTabAlive()`), reuses and navigates it if so, or creates a new one. This prevents accumulating duplicate tabs across multiple steps or runs.
+
+Content scripts signal readiness by sending a `CONTENT_SCRIPT_READY` message. Until this message is received, any command destined for that source is held in a `pendingCommands` map and flushed automatically when the script reports ready.
+
+## Message routing
+
+All incoming messages are handled by a single async `handleMessage(message, sender)` function, dispatched on `message.type`:
+
+```javascript
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  handleMessage(message, sender).then(response => {
+    sendResponse(response);
+  }).catch(err => {
+    sendResponse({ error: err.message });
+  });
+  return true; // keep channel open for async response
+});
+```
+
+Key message types handled by `handleMessage`:
+
+| Message type | Direction | What it does |
+|---|---|---|
+| `CONTENT_SCRIPT_READY` | content → background | Registers the tab and flushes any queued command |
+| `EXECUTE_STEP` | side panel → background | Triggers a specific step |
+| `STEP_COMPLETE` | content → background | Marks step completed and notifies waiters |
+| `STEP_ERROR` | content → background | Marks step failed/stopped and notifies waiters |
+| `AUTO_RUN` | side panel → background | Starts the full 9-step auto-run loop |
+| `STOP_FLOW` | side panel → background | Cancels all pending operations |
+| `RESET` | side panel → background | Clears transient state via `resetState()` |
+| `SAVE_SETTING` | side panel → background | Persists `vpsUrl` or `customPassword` |
+| `FETCH_BURNER_EMAIL` | side panel → background | Opens Burner Mailbox and generates a new email |
+| `GET_STATE` | any → background | Returns the full current session state |
+
+For a detailed walkthrough of each of the 9 steps, see [The 9-step OAuth workflow](/how-it-works/workflow-steps).

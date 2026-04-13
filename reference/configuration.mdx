@@ -1,0 +1,68 @@
+---
+title: "SimpleAuthFlow settings and configuration reference"
+description: "All user-configurable settings in SimpleAuthFlow: VPS URL, custom password, and run count. Stored in chrome.storage.session across resets."
+---
+
+SimpleAuthFlow has minimal configuration — two persistent settings and one per-session control. All settings are entered directly in the side panel and take effect immediately.
+
+## Settings overview
+
+| Setting | UI field | Default | Description |
+|---------|----------|---------|-------------|
+| VPS URL | VPS input | `http://127.0.0.1:5173/#/oauth` | CPA OAuth endpoint URL |
+| Custom Password | Password input | (empty — auto-generate) | Override the auto-generated 14-char password |
+| Run Count | Number input next to Auto | `1` | How many sequential flows to run |
+
+---
+
+## VPS URL
+
+The VPS URL is the CPA OAuth endpoint that step 1 opens to retrieve the OAuth link. The default value — `http://127.0.0.1:5173/#/oauth` — is pre-filled so you can start immediately if you are running CPA locally on the default port.
+
+**To change it:** Edit the VPS input field in the side panel. The value is saved automatically via a `SAVE_SETTING` message and written to `chrome.storage.session`.
+
+**Show/hide toggle:** The field includes an eye icon on the right side. Click it to toggle between showing and masking the URL.
+
+**Persistence:** The VPS URL is preserved across resets. When you click Reset, `vpsUrl` is read from storage before the clear and then written back. It is only lost if you uninstall the extension or clear all extension storage manually.
+
+---
+
+## Custom password
+
+If you leave the password field blank, step 3 generates a 14-character password automatically using `generatePassword()`. The generated password contains at least one character from each of the following character classes:
+
+- Uppercase letters (`ABCDEFGHJKLMNPQRSTUVWXYZ`)
+- Lowercase letters (`abcdefghjkmnpqrstuvwxyz`)
+- Digits (`23456789`)
+- Symbols (`!@#$%&*?`)
+
+If you enter a value in the password field, that value is used as-is for every run and saved via `SAVE_SETTING`.
+
+Each account created during a run is recorded in the `accounts[]` state array with the following shape:
+
+```json
+{
+  "email": "user@example.com",
+  "password": "generated-or-custom",
+  "createdAt": "2026-01-01T00:00:00.000Z"
+}
+```
+
+The accounts list is preserved across resets.
+
+---
+
+## Run count
+
+The number input next to the **Auto** button controls how many sequential flows `AUTO_RUN` will execute. This value maps to `autoRunTotalRuns` in state.
+
+- **Valid range:** 1–50
+- **Default:** 1
+
+Each run in a multi-run sequence resets flow state and fetches a fresh Burner Mailbox email before starting. Settings (`vpsUrl`, `customPassword`) and accumulated data (`accounts`, `seenBurnerMailIds`) are not cleared between runs.
+
+---
+
+<Note>
+The following fields are preserved across resets and between runs: `vpsUrl`, `customPassword`, `accounts`, and `seenBurnerMailIds`. Step statuses, the current step, OAuth URL, email, password, localhost URL, and other flow state are cleared on every reset.
+</Note>

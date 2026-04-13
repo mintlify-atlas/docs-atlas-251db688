@@ -1,97 +1,67 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
+title: "SimpleAuthFlow: Automated ChatGPT OAuth for Chrome"
+description: "SimpleAuthFlow is a Chrome extension that automates the full ChatGPT OAuth registration flow — zero config, one click, roughly one minute per account."
 ---
 
-## Setting up
+SimpleAuthFlow is a Chrome extension that handles the entire ChatGPT OAuth registration and login process automatically. Install it, open the side panel, click **Auto**, and the extension completes all nine steps — from fetching a disposable email to submitting the final OAuth callback — without any manual intervention.
 
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Installation" icon="download" href="/installation">
+    Load the unpacked extension in Chrome in under two minutes
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Run your first automated OAuth flow end-to-end
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="How It Works" icon="gears" href="/how-it-works/overview">
+    Understand the 9-step flow and how each component fits together
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="Troubleshooting" icon="wrench" href="/guides/troubleshooting">
+    Diagnose and fix common issues like Cloudflare challenges and email timeouts
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## What SimpleAuthFlow does
 
-Everything you need to create world-class documentation.
+SimpleAuthFlow automates the ChatGPT OAuth flow that would otherwise require you to manually create a disposable email, navigate multiple auth pages, copy verification codes, and submit an OAuth callback URL. The extension handles all of this through a 9-step workflow driven by a Chrome side panel UI.
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
-  </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
-  </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
-  </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
-  </Card>
-</Columns>
+<Steps>
+  <Step title="Install the extension">
+    Load the unpacked extension folder in Chrome developer mode. No build step or configuration required.
+  </Step>
+  <Step title="Open the side panel">
+    Click the SimpleAuthFlow icon in your browser toolbar to open the control panel.
+  </Step>
+  <Step title="Enter your CPA URL">
+    The VPS field is pre-filled with `http://127.0.0.1:5173/#/oauth` for local CPA. Update it if your CPA runs elsewhere.
+  </Step>
+  <Step title="Click Auto">
+    Hit the **Auto** button. The extension fetches a Burner Mailbox email and runs all 9 steps automatically, completing the flow in roughly one minute.
+  </Step>
+</Steps>
 
-## Need inspiration?
+## Key features
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+<CardGroup cols={2}>
+  <Card title="Zero-config auto mode" icon="play">
+    Works out of the box with the default CPA localhost URL. No email setup, no phone number, no configuration files.
+  </Card>
+  <Card title="Burner Mailbox integration" icon="envelope">
+    Automatically fetches disposable email addresses and polls for verification codes from Burner Mailbox.
+  </Card>
+  <Card title="Semi-auto mode" icon="hand">
+    Take over any step manually, then resume automation from where you left off.
+  </Card>
+  <Card title="Cloudflare challenge handling" icon="shield">
+    Detects security verification prompts and pauses for you to complete them, then continues automatically.
+  </Card>
+  <Card title="Batch runs" icon="layer-group">
+    Set a run count and the extension executes the full flow repeatedly, resetting state between runs.
+  </Card>
+  <Card title="Always-available Stop" icon="stop">
+    The Stop button is always clickable — immediately halts the flow and cancels all pending operations.
+  </Card>
+</CardGroup>
+
+<Note>
+SimpleAuthFlow is designed for personal use with your local CPA setup. It handles approximately 5 flows per day under default settings due to Burner Mailbox rate limits. Switching your proxy node can extend this limit.
+</Note>

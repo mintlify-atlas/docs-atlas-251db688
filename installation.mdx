@@ -1,0 +1,77 @@
+---
+title: "Install SimpleAuthFlow as a Chrome extension"
+description: "Load SimpleAuthFlow as an unpacked Chrome extension in developer mode. No build step or Chrome Web Store listing required — clone and load the folder."
+---
+
+SimpleAuthFlow is distributed as source code and loaded directly into Chrome using developer mode. There is no build step, no npm install, and no Chrome Web Store listing. You load the project folder as an unpacked extension and it is ready to use immediately.
+
+## Prerequisites
+
+<Note>
+Before installing SimpleAuthFlow, make sure you have:
+
+- **Chrome browser** (any recent version with Manifest V3 support)
+- **CPA (ChatGPT Proxy Agent)** installed and running locally — SimpleAuthFlow requires a reachable CPA endpoint to start the OAuth flow
+- **Developer mode** enabled in Chrome — required to load unpacked extensions (covered in the steps below)
+</Note>
+
+## Installation steps
+
+<Steps>
+  <Step title="Download or clone the repository">
+    Get the SimpleAuthFlow source code from GitHub:
+
+    ```bash
+    git clone https://github.com/NyxTides/SimpleAuthFlow.git
+    ```
+
+    Alternatively, go to [https://github.com/NyxTides/SimpleAuthFlow](https://github.com/NyxTides/SimpleAuthFlow), click **Code**, and select **Download ZIP**. Extract the ZIP to a permanent location on your machine — Chrome will reference this folder each time it loads the extension.
+  </Step>
+  <Step title="Open the Extensions page">
+    In Chrome, navigate to:
+
+    ```
+    chrome://extensions/
+    ```
+
+    This opens the Extensions management page where you can install and manage developer extensions.
+  </Step>
+  <Step title="Enable Developer mode">
+    In the top-right corner of the Extensions page, toggle **Developer mode** to the on position. This unlocks the **Load unpacked** button required for the next step.
+  </Step>
+  <Step title="Load the unpacked extension">
+    Click **Load unpacked**. In the file picker that appears, select the root folder of the SimpleAuthFlow project — the folder that contains `manifest.json`. Click **Select Folder** (or **Open** on macOS).
+
+    Chrome loads the extension and it appears in your Extensions list as **SimpleAuthFlow**.
+  </Step>
+  <Step title="Verify the installation">
+    Confirm that the SimpleAuthFlow extension card is visible on the Extensions page and shows no errors. The extension icon (a lightning bolt) should appear in the Chrome toolbar.
+
+    If the icon is not visible, click the puzzle piece icon in the toolbar to see your installed extensions and pin SimpleAuthFlow to the toolbar.
+  </Step>
+</Steps>
+
+## After installation
+
+Pin the extension to the toolbar for quick access: click the puzzle piece icon, find **SimpleAuthFlow**, and click the pin icon next to it.
+
+Click the SimpleAuthFlow icon in the toolbar to open the side panel. The panel opens alongside your current tab and remains accessible while you browse.
+
+<Note>
+SimpleAuthFlow requests the following Chrome permissions, which are required for it to automate the OAuth flow across multiple tabs:
+
+| Permission | Purpose |
+|---|---|
+| `sidePanel` | Renders the control UI as a browser side panel |
+| `tabs` | Opens and manages the OAuth, signup, and mailbox tabs |
+| `webNavigation` | Detects page navigation events to coordinate step transitions |
+| `debugger` | Simulates mouse clicks on the OAuth consent button in step 8 when DOM clicks are blocked |
+| `storage` | Persists session state, email, password, and run history |
+| `scripting` | Injects content scripts to interact with page elements |
+| `activeTab` | Reads the URL and content of the currently active tab |
+| `host_permissions: <all_urls>` | Required to inject scripts and read content on OpenAI auth pages and Burner Mailbox |
+</Note>
+
+<Tip>
+If the extension does not appear after loading, check the Extensions page for an error message on the SimpleAuthFlow card. The most common cause is selecting the wrong folder — make sure you select the folder that contains `manifest.json` directly, not a parent folder or a subfolder.
+</Tip>
